@@ -1,0 +1,10 @@
+.git
+.idea
+venv
+.venv
+.env
+__pycache__
+**/__pycache__
+results
+.pytest_cache
+
