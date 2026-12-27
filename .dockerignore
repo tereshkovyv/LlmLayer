@@ -6,5 +6,6 @@ venv
 __pycache__
 **/__pycache__
 results
+data
 .pytest_cache
 

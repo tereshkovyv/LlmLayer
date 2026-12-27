@@ -17,4 +17,5 @@ services:
       - ./prompts:/app/prompts:ro
       - ./tests:/app/tests:ro
       - ./results:/app/results
+      - ./data:/app/data
 

@@ -175,3 +175,106 @@ async function retryDemo(simulated){
 $("#demo-live").onclick=()=>retryDemo(false);
 $("#demo-simulated").onclick=()=>retryDemo(true);
 
+Object.assign(pages,{
+    documents:["Документы","Хранилище нормативных документов SQLite"],
+    tools:["Tool Calling / MCP","Поиск и чтение документов с помощью инструментов LLM"],
+    "tool-benchmark":["Сравнение инструментов","ДЗ №3: прямые вызовы и MCP"]
+});
+async function refreshDocuments(){
+    const {documents}=await api("/documents");
+    const table=$("#documents-table");table.replaceChildren();
+    if(!documents.length){const tr=el("tr"),td=el("td","Документы ещё не загружены","empty");td.colSpan=5;tr.append(td);table.append(tr);}
+    for(const doc of documents){
+        const tr=el("tr"),cell=el("td"),button=el("button","Открыть","secondary");
+        button.onclick=async()=>{
+            const target=$("#document-view");target.replaceChildren(el("p","Загрузка…","hint"));
+            try{const data=await api("/documents/"+doc.id);target.replaceChildren(el("h2",data.document.title),el("pre",data.document.text));}
+            catch(err){target.replaceChildren(el("p",err.message,"feedback error"));}
+        };
+        cell.append(button);tr.append(el("td",doc.id),el("td",doc.title),el("td",doc.filename),el("td",doc.articles),cell);table.append(tr);
+    }
+    document.querySelectorAll(".saved-document").forEach(select=>{
+        const previous=select.value;
+        select.replaceChildren(new Option("Загрузить новый DOCX",""));
+        for(const doc of documents)select.add(new Option(doc.title+" (ID "+doc.id+")",String(doc.id)));
+        select.value=documents.some(d=>String(d.id)===previous)?previous:"";
+        const file=select.form.elements.docx;
+        file.required=!select.value;
+    });
+}
+document.querySelectorAll(".saved-document").forEach(select=>select.onchange=()=>{
+    select.form.elements.docx.required=!select.value;
+    if(select.value)select.form.elements.docx.value="";
+});
+$("#refresh-documents").onclick=()=>refreshDocuments().catch(err=>feedback($("#document-status"),err.message,true));
+refreshDocuments().catch(err=>feedback($("#document-status"),err.message,true));
+$("#document-upload").onsubmit=async e=>{
+    e.preventDefault();const form=e.currentTarget,status=$("#document-status");
+    try{const data=new FormData(form);busy(form,true);feedback(status,"Сохранение…");
+        const result=await api("/documents",data);form.reset();await refreshDocuments();feedback(status,"Документ сохранён, ID "+result.id+".");
+    }catch(err){feedback(status,err.message,true);}finally{busy(form,false);}
+};
+function renderToolRun(target,run){
+    if(run.error)target.append(el("p",run.error,"feedback error"));
+    if(run.answer)target.append(el("p",run.answer,"tool-answer"));
+    const m=run.metrics;target.append(el("p",m.seconds+" с · "+m.calls+" вызовов инструментов · "+m.llm_calls+" вызовов LLM · "+m.errors+" ошибок","hint"));
+    for(const [i,call] of run.trace.entries()){
+        const d=el("details");d.append(el("summary",(i+1)+". "+call.tool+(call.result.ok?" — успешно":" — ошибка")),
+            el("pre",JSON.stringify(call.arguments,null,2)),el("pre",JSON.stringify(call.result,null,2)));target.append(d);
+    }
+}
+$("#tools-form").onsubmit=async e=>{
+    e.preventDefault();const form=e.currentTarget,status=$("#tools-status"),target=$("#tools-result");
+    try{const data=Object.fromEntries(new FormData(form));data.model=model();busy(form,true);feedback(status,"Выполняется запрос…");target.replaceChildren();
+        const run=await api("/tools/chat",data);renderToolRun(target,run);feedback(status,run.success?"Выполнено.":"Не завершено.",!run.success);
+    }catch(err){feedback(status,err.message,true);}finally{busy(form,false);}
+};
+const toolModes=["direct","mcp"];
+let toolCases=[],toolRows=[];
+function renderToolCases(){
+    const target=$("#tool-cases");target.replaceChildren();
+    for(const c of toolCases){
+        const d=el("details"),row=toolRows.find(r=>r.id===c.id);
+        d.append(el("summary",c.id+" · "+c.query),el("p","Ожидаемые факты: "+c.facts.join(", "),"hint"));
+        if(row){const g=el("div",undefined,"case-grid");for(const mode of toolModes){
+            const box=el("div"),run=row[mode];box.append(el("strong",mode==="direct"?"Tool Calling":"MCP"));
+            if(run){box.append(el("p","Выбор инструментов: "+(run.correct_tools?"верно":"неверно")+" · задача: "+(run.task_success?"решена":"не решена")));renderToolRun(box,run);}
+            g.append(box);
+        }d.append(g);}target.append(d);
+    }
+}
+api("/tools/cases").then(data=>{toolCases=data.cases;renderToolCases();}).catch(err=>feedback($("#tool-benchmark-status"),err.message,true));
+function renderToolMetrics(report){
+    const target=$("#tool-metrics");target.replaceChildren();
+    const pct=v=>(v*100).toFixed(1)+"%";
+    for(const [key,label,fmt] of [
+        ["correct_tools","Корректность выбора инструментов и аргументов",pct],
+        ["success_rate","Доля успешно решённых задач",pct],
+        ["calls","Среднее число вызовов инструментов",v=>v.toFixed(2)],
+        ["seconds","Среднее время (с)",v=>v.toFixed(2)],
+        ["errors","Количество ошибок",String]]){
+        const tr=el("tr");tr.append(el("td",label));for(const mode of toolModes)tr.append(el("td",fmt(report.summary[mode][key])));target.append(tr);
+    }
+    $("#tool-conclusion").textContent=report.conclusion;
+}
+$("#run-tool-benchmark").onclick=async()=>{
+    const btn=$("#run-tool-benchmark"),status=$("#tool-benchmark-status");
+    try{const selected=model();if(!toolCases.length)throw new Error("Примеры не загружены.");
+        if(!confirm("Запустить 10 тестовых задач (до 60 запросов RouterAI)?"))return;
+        btn.disabled=true;toolRows=[];$("#tool-progress").style.width="0%";$("#tool-metrics").replaceChildren();$("#tool-conclusion").textContent="";renderToolCases();
+        let count=0;
+        for(const c of toolCases){const row={id:c.id};toolRows.push(row);
+            for(const mode of toolModes){feedback(status,c.id+" · "+mode+" ("+(count+1)+"/10)");row[mode]=await api("/tools/case",{model:selected,case_id:c.id,mode});
+                count++;$("#tool-progress").style.width=(count*10)+"%";renderToolCases();}
+        }
+        const result=await api("/tools/report",{model:selected,rows:toolRows});renderToolMetrics(result.report);feedback(status,"Отчёт сохранён: "+result.filename);
+    }catch(err){feedback(status,err.message,true);}finally{btn.disabled=false;}
+};
+$("#run-tool-security").onclick=async()=>{
+    const btn=$("#run-tool-security"),target=$("#tool-security-results");btn.disabled=true;target.replaceChildren(el("p","Проверка…","hint"));
+    try{const {rows,filename}=await api("/tools/security");target.replaceChildren(el("p","Отчёт сохранён: "+filename,"hint"));
+        for(const row of rows){const d=el("details");d.append(el("summary",row.mode+" · "+row.title+" — "+(row.blocked?"заблокировано":"проверка не пройдена")),
+            el("pre",row.tool+" "+JSON.stringify(row.arguments)),el("pre",JSON.stringify(row.result,null,2)));target.append(d);}
+    }catch(err){target.replaceChildren(el("p",err.message,"feedback error"));}finally{btn.disabled=false;}
+};
+

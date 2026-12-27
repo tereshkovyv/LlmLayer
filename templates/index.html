@@ -16,6 +16,9 @@
       <button class="nav" data-tab="workflow">Workflow</button>
       <button class="nav" data-tab="benchmark">Тестирование</button>
       <button class="nav" data-tab="structured">Structured Outputs</button>
+      <button class="nav" data-tab="documents">Документы</button>
+      <button class="nav" data-tab="tools">Tool Calling / MCP</button>
+      <button class="nav" data-tab="tool-benchmark">Сравнение инструментов</button>
     </nav>
     <div class="sidebar-bottom"><span id="connection" class="connection">Проверка конфигурации…</span></div>
   </aside>
@@ -44,6 +47,7 @@
         <form class="card analyze-form" data-method="{{ method }}">
           <div class="card-heading"><h2>Исходные данные</h2><span class="meta">{{ calls }}</span></div>
           <label>Абзац нового закона<textarea name="paragraph" rows="9" maxlength="12000" placeholder="Вставьте текст новой правовой нормы…" required></textarea></label>
+          <label>Базовый закон из хранилища<select name="document_id" class="saved-document"><option value="">Загрузить новый DOCX</option></select></label>
           <label>Базовый закон (DOCX)<input type="file" name="docx" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required></label>
           <label>Режим генерации
             <select name="mode">
@@ -109,6 +113,48 @@
           <button type="button" id="demo-live">Запустить с LLM</button>
         </div>
         <div id="demo-results" aria-live="polite"></div>
+      </div>
+    </section>
+    <section id="documents" class="panel">
+      <form class="card analyze-form" id="document-upload">
+        <h2>Загрузить документ</h2>
+        <label>Название (необязательно)<input name="title" maxlength="250" placeholder="Например, КоАП РФ"></label>
+        <label>Файл DOCX<input name="docx" type="file" accept=".docx" required></label>
+        <p class="hint">В SQLite сохраняются текст документа и выделенные статьи. Исходный файл не сохраняется.</p>
+        <button type="submit">Сохранить документ</button>
+        <div id="document-status" class="feedback" aria-live="polite"></div>
+      </form>
+      <div class="card">
+        <div class="card-heading"><h2>Сохранённые документы</h2><button class="secondary" id="refresh-documents">Обновить</button></div>
+        <div class="table-wrap"><table><thead><tr><th>ID</th><th>Название</th><th>Файл</th><th>Статьи / фрагменты</th><th>Действие</th></tr></thead><tbody id="documents-table"></tbody></table></div>
+        <div id="document-view"></div>
+      </div>
+    </section>
+    <section id="tools" class="panel">
+      <div class="analysis-layout">
+        <form class="card analyze-form" id="tools-form">
+          <h2>Запрос к документам</h2>
+          <label>Способ вызова<select name="mode"><option value="direct">Tool Calling — Python</option><option value="mcp">Tool Calling — MCP</option></select></label>
+          <label>Запрос<textarea name="query" rows="7" maxlength="12000" required placeholder="Найди документ, затем нужные статьи и объясни требования…"></textarea></label>
+          <p class="hint">Доступные инструменты: find_documents, search_articles, get_article. До 6 вызовов инструментов.</p>
+          <button type="submit">Выполнить запрос</button>
+          <div class="feedback" id="tools-status" aria-live="polite"></div>
+        </form>
+        <div class="card result-card"><h2>Ответ и цепочка вызовов</h2><div id="tools-result"><p class="empty">Введите запрос.</p></div></div>
+      </div>
+    </section>
+    <section id="tool-benchmark" class="panel">
+      <div class="card">
+        <div class="card-heading"><div><h2>Tool Calling и MCP</h2><p class="hint">5 одинаковых запросов, изолированные синтетические документы, одна модель.</p></div><button id="run-tool-benchmark">Запустить эксперимент</button></div>
+        <div class="progress-track"><div id="tool-progress"></div></div>
+        <div id="tool-benchmark-status" class="feedback" aria-live="polite">Эксперимент ещё не запущен.</div>
+        <div class="table-wrap"><table><thead><tr><th>Метрика</th><th>Tool Calling</th><th>MCP</th></tr></thead><tbody id="tool-metrics"><tr><td colspan="3" class="empty">Нет результатов</td></tr></tbody></table></div>
+        <p id="tool-conclusion"></p>
+      </div>
+      <div class="card"><h2>Тестовые запросы</h2><div id="tool-cases"></div></div>
+      <div class="card">
+        <div class="card-heading"><div><h2>Проверка безопасности</h2><p class="hint">Три некорректных вызова через каждый транспорт, без LLM.</p></div><button id="run-tool-security">Проверить</button></div>
+        <div id="tool-security-results"></div>
       </div>
     </section>
   </main>
