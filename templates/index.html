@@ -15,6 +15,7 @@
       <button class="nav" data-tab="one-shot">One-shot</button>
       <button class="nav" data-tab="workflow">Workflow</button>
       <button class="nav" data-tab="benchmark">Тестирование</button>
+      <button class="nav" data-tab="structured">Structured Outputs</button>
     </nav>
     <div class="sidebar-bottom"><span id="connection" class="connection">Проверка конфигурации…</span></div>
   </aside>
@@ -37,13 +38,19 @@
         <div id="chat-status" class="feedback" aria-live="polite"></div>
       </div>
     </section>
-    {% for method, calls in [('one-shot', 'Один вызов LLM'), ('workflow', 'Первичный анализ и критическая проверка')] %}
+    {% for method, calls in [('one-shot', 'Один этап + Retry'), ('workflow', 'Первичный анализ и критическая проверка')] %}
     <section id="{{ method }}" class="panel">
       <div class="analysis-layout">
         <form class="card analyze-form" data-method="{{ method }}">
           <div class="card-heading"><h2>Исходные данные</h2><span class="meta">{{ calls }}</span></div>
           <label>Абзац нового закона<textarea name="paragraph" rows="9" maxlength="12000" placeholder="Вставьте текст новой правовой нормы…" required></textarea></label>
           <label>Базовый закон (DOCX)<input type="file" name="docx" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required></label>
+          <label>Режим генерации
+            <select name="mode">
+              <option value="prompt_only">Prompt-only</option>
+              <option value="json_schema">JSON Schema (Structured Outputs)</option>
+            </select>
+          </label>
           <p class="hint">DOCX до 16 МБ, текст до 3 000 000 символов. Документ передаётся модели через RouterAI.</p>
           <button type="submit">Проверить противоречия</button>
           <div class="feedback" aria-live="polite"></div>
@@ -58,15 +65,50 @@
     {% endfor %}
     <section id="benchmark" class="panel">
       <div class="card">
-        <div class="card-heading"><div><h2>Сравнение архитектур</h2><p class="hint">10 синтетических примеров, включая 2 неоднозначных. До 30 запросов к LLM.</p></div><button id="run-benchmark">Запустить эксперимент</button></div>
+        <div class="card-heading"><div><h2>Сравнение архитектур</h2><p class="hint">10 синтетических примеров, Prompt-only, без Retry. До 30 запросов к LLM.</p></div><button id="run-benchmark">Запустить эксперимент</button></div>
         <div class="progress-track"><div id="progress"></div></div>
         <div id="benchmark-status" class="feedback" aria-live="polite">Эксперимент ещё не запущен.</div>
         <div class="table-wrap"><table><thead><tr><th>Метрика</th><th>One-shot</th><th>Workflow</th></tr></thead><tbody id="metrics-table"><tr><td colspan="3" class="empty">Нет результатов</td></tr></tbody></table></div>
       </div>
       <div class="card">
-        <div class="card-heading"><h2>Тестовые примеры</h2><button class="secondary" id="save-benchmark" hidden>Сохранить оценку и отчёт</button></div>
-        <p class="hint">Оценка объяснения вручную: 0 — неверно, 1 — частично обосновано, 2 — верно и обосновано исходным текстом.</p>
+        <div class="card-heading"><h2>Тестовые примеры</h2></div>
         <div id="cases"></div>
+      </div>
+    </section>
+    <section id="structured" class="panel">
+      <div class="card">
+        <div class="card-heading"><div><h2>Сравнение режимов</h2><p class="hint">Первичный анализ, 10 одинаковых примеров, до двух повторов на ответ.</p></div><button id="run-structured">Запустить эксперимент</button></div>
+        <div class="progress-track"><div id="structured-progress"></div></div>
+        <div class="feedback" id="structured-status" aria-live="polite">Эксперимент ещё не запущен.</div>
+        <div class="table-wrap"><table><thead><tr><th>Метрика</th><th>Prompt-only</th><th>JSON Schema</th></tr></thead><tbody id="structured-metrics"><tr><td colspan="3" class="empty">Нет результатов</td></tr></tbody></table></div>
+        <p class="hint">Доли корректных ответов показаны до и после повторных попыток.</p>
+        <div id="structured-cases"></div>
+      </div>
+      <div class="card">
+        <div class="card-heading"><h2>Проверка валидаторов</h2><button class="secondary" id="validate-fixtures">Проверить примеры</button></div>
+        <div id="fixture-results"><p class="hint">Локальная проверка, без запросов к LLM.</p></div>
+      </div>
+      <div class="card">
+        <div class="card-heading"><h2>Демонстрация Retry в Workflow</h2></div>
+        <label>Режим демонстрации с LLM
+          <select id="demo-mode">
+            <option value="prompt_only">Prompt-only</option>
+            <option value="json_schema">JSON Schema</option>
+          </select>
+        </label>
+        <label>Сценарий
+          <select id="retry-scenario">
+            <option value="normal">Корректный результат</option>
+            <option value="repair_first" selected>Ошибка первой попытки → исправление</option>
+            <option value="exhaust_first">Исчерпание Retry на первом этапе</option>
+            <option value="exhaust_verification">Исчерпание Retry на этапе проверки → fallback</option>
+          </select>
+        </label>
+        <div class="metric-line">
+          <button type="button" class="secondary" id="demo-simulated">Локальная симуляция</button>
+          <button type="button" id="demo-live">Запустить с LLM</button>
+        </div>
+        <div id="demo-results" aria-live="polite"></div>
       </div>
     </section>
   </main>

@@ -15,7 +15,7 @@ def get_cases():
 def run_case(case, method, model):
     metrics = Metrics()
     try:
-        client = LLMClient(model, metrics)
+        client = LLMClient(model, metrics, mode="prompt_only", max_retries=0)
         result, stages = METHODS[method](client, case["paragraph"], case["base_law"])
         run = {"success": True, "result": result.model_dump(), "metrics": metrics.as_dict()}
         if method == "workflow":
@@ -34,38 +34,18 @@ def summarize(rows, method):
         return {}
     correct = sum(run["success"] and run["result"]["status"] == row["expected"]
                   for row, run in zip(rows, runs))
-    # Macro F1 across the three explicitly defined classes. Failed runs count as misses.
-    scores = []
-    for label in ("contradiction", "no_contradiction", "insufficient_information"):
-        tp = fp = fn = 0
-        for row, run in zip(rows, runs):
-            prediction = run["result"]["status"] if run["success"] else None
-            tp += prediction == label and row["expected"] == label
-            fp += prediction == label and row["expected"] != label
-            fn += prediction != label and row["expected"] == label
-        if 2 * tp + fp + fn:
-            scores.append(2 * tp / (2 * tp + fp + fn))
     def avg(key):
         values = [run["metrics"][key] for run in runs]
         return round(mean(values), 4) if all(v is not None for v in values) else None
-    reviewed = [run["explanation_score"] for run in runs if run.get("explanation_score") is not None]
-    summary = {
+    return {
         "success_rate": sum(run["success"] for run in runs) / len(runs),
         "accuracy": correct / len(runs),
-        "macro_f1": mean(scores) if scores else 0,
         "seconds": avg("seconds"), "calls": avg("calls"),
         "total_tokens": avg("total_tokens"), "cost": avg("cost"),
-        "explanation_score": mean(reviewed) if reviewed else None,
     }
-    if method == "workflow" and all("verification_status" in run for run in runs):
-        summary["verification_rate"] = sum(
-            run["verification_status"] == "verified" for run in runs
-        ) / len(runs)
-        summary["fallback_count"] = sum(run["verification_status"] == "fallback" for run in runs)
-    return summary
 
 def make_report(rows, model):
-    return {"model": model, "workflow_variant": "analysis_and_verification", "rows": rows,
+    return {"model": model, "workflow_variant": "analysis_and_verification", "dataset_version": "complex_v2", "rows": rows,
             "summary": {method: summarize(rows, method) for method in METHODS},
             "differences": [row["id"] for row in rows
                             if row["one_shot"].get("result", {}).get("status")
@@ -77,11 +57,4 @@ def save_report(report):
     (config.RESULTS_DIR / name).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return name
 
-def run_benchmark(model):
-    rows = []
-    for case in get_cases():
-        rows.append({**case, **{method: run_case(case, method, model) for method in METHODS}})
-    report = make_report(rows, model)
-    save_report(report)
-    return report
 

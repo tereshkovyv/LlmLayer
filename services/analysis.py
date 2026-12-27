@@ -16,7 +16,8 @@ def verify_evidence(result, paragraph, base_law):
 
 def one_shot(client, paragraph, base_law):
     data = {"new_paragraph": paragraph, "base_law": base_law}
-    result = client.structured(prompt("one_shot"), data, AnalysisResult)
+    result = client.structured(prompt("one_shot"), data, AnalysisResult,
+        validator=lambda result: verify_evidence(result, paragraph, base_law), stage="analysis")
     return verify_evidence(result, paragraph, base_law), []
 
 def workflow(client, paragraph, base_law):
@@ -29,7 +30,8 @@ def workflow(client, paragraph, base_law):
         "preliminary_result": preliminary.model_dump(),
     }
     try:
-        result = client.structured(prompt("verification"), data, AnalysisResult)
+        result = client.structured(prompt("verification"), data, AnalysisResult,
+            validator=lambda result: verify_evidence(result, paragraph, base_law), stage="verification")
         verify_evidence(result, paragraph, base_law)
     except LLMError as exc:
         # Возвращаем только уже валидированное заключение и явно отмечаем,

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "invalid_enum",
+    "expected": "pydantic",
+    "raw": "{\"status\":\"unknown\",\"contradictions\":[],\"conclusion\":\"Конфликт не установлен.\",\"contradiction_count\":0,\"needs_more_context\":false,\"missing_information\":null}"
+  },
+  {
+    "id": "negative_count",
+    "expected": "pydantic",
+    "raw": "{\"status\":\"no_contradiction\",\"contradictions\":[],\"conclusion\":\"Конфликт не установлен.\",\"contradiction_count\":-1,\"needs_more_context\":false,\"missing_information\":null}"
+  },
+  {
+    "id": "extra_field",
+    "expected": "pydantic",
+    "raw": "{\"status\":\"no_contradiction\",\"contradictions\":[],\"conclusion\":\"Конфликт не установлен.\",\"contradiction_count\":0,\"needs_more_context\":false,\"missing_information\":null,\"unexpected\":\"extra\"}"
+  },
+  {
+    "id": "count_mismatch",
+    "expected": "pydantic",
+    "raw": "{\"status\":\"no_contradiction\",\"contradictions\":[],\"conclusion\":\"Конфликт не установлен.\",\"contradiction_count\":2,\"needs_more_context\":false,\"missing_information\":null}"
+  },
+  {
+    "id": "missing_nullable_field",
+    "expected": "pydantic",
+    "raw": "{\"status\":\"no_contradiction\",\"contradictions\":[],\"conclusion\":\"Конфликт не установлен.\",\"contradiction_count\":0,\"needs_more_context\":false}"
+  },
+  {
+    "id": "malformed_json",
+    "expected": "json",
+    "raw": "{\"status\": \"no_contradiction\","
+  },
+  {
+    "id": "semantic_false_negative",
+    "expected": null,
+    "raw": "{\"status\":\"no_contradiction\",\"contradictions\":[],\"conclusion\":\"Конфликт не установлен.\",\"contradiction_count\":0,\"needs_more_context\":false,\"missing_information\":null}",
+    "note": "Формат корректен, но для пары «плата не взимается / плата взимается» вывод семантически неверен. Pydantic не проверяет юридическую истинность."
+  }
+]

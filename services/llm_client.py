@@ -1,13 +1,13 @@
-import json
 from time import perf_counter
-from pydantic import ValidationError
 import config
 from services.errors import LLMError
+from services.structured_output import MODES, MAX_RETRIES, generate
 
 class Metrics:
     def __init__(self):
         self.calls = 0
         self.usages = []
+        self.attempts = []
         self.started = perf_counter()
 
     def as_dict(self):
@@ -24,29 +24,38 @@ class Metrics:
             "completion_tokens": total("completion_tokens"),
             "total_tokens": total("total_tokens"),
             "cost": total("cost"),
+            "retries": sum(item["attempt"] > 1 for item in self.attempts),
+            "attempts": self.attempts,
         }
 
 class LLMClient:
-    def __init__(self, model, metrics):
+    def __init__(self, model, metrics, mode="prompt_only", max_retries=MAX_RETRIES, fault=None):
         if not config.API_KEY:
             raise LLMError("Не задан ROUTERAI_API_KEY в .env.")
         if not model or len(model) > 200:
             raise LLMError("Укажите идентификатор модели.")
+        if mode not in MODES or type(max_retries) is not int or not 0 <= max_retries <= MAX_RETRIES:
+            raise LLMError("Некорректный режим генерации или число повторов.")
         from openai import OpenAI
         self.sdk = OpenAI(api_key=config.API_KEY, base_url=config.BASE_URL,
                           timeout=90, max_retries=0)
         self.model = model
         self.metrics = metrics
+        self.mode = mode
+        self.max_retries = max_retries
+        self.fault = fault
 
-    def complete(self, messages, structured=False):
+    def complete(self, messages, structured=False, response_format=None):
         from openai import APIError, APIConnectionError, APITimeoutError
         self.metrics.calls += 1
         input_chars = sum(len(message["content"]) for message in messages)
         try:
+            options = {"response_format": response_format} if response_format else {}
             response = self.sdk.chat.completions.create(
                 model=self.model, messages=messages,
                 temperature=0 if structured else 0.7,
                 max_tokens=config.MAX_OUTPUT_TOKENS,
+                **options,
             )
         except APITimeoutError as exc:
             raise LLMError("Превышено время ожидания модели.") from exc
@@ -57,6 +66,9 @@ class LLMClient:
             if getattr(exc, "code", None) in ("context_length_exceeded", "context_window_exceeded") or code == 413:
                 raise LLMError(f"Запрос превышает лимит контекста модели. "
                                f"Передано {input_chars} символов, включая промпт.") from exc
+            if code == 400 and response_format:
+                raise LLMError("RouterAI отклонил структурированный запрос (400). Проверьте поддержку "
+                               "response_format и JSON Schema выбранной моделью. Режим не заменялся автоматически.") from exc
             raise LLMError(f"Ошибка RouterAI ({code or 'API'}). Проверьте ключ, модель и лимиты.") from exc
         return self.response_text(response, input_chars)
 
@@ -86,17 +98,6 @@ class LLMClient:
             raise LLMError(f"Модель вернула пустой ответ (finish_reason: {reason}). {diagnostic}")
         return content
 
-    def structured(self, prompt, data, schema):
-        messages = [
-            {"role": "system", "content": prompt + "\nВерни только JSON по схеме: "
-             + json.dumps(schema.model_json_schema(), ensure_ascii=False)},
-            {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-        ]
-        raw = self.complete(messages, structured=True).strip()
-        if raw.startswith("```") and raw.endswith("```"):
-            raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-        try:
-            return schema.model_validate_json(raw)
-        except ValidationError as exc:
-            raise LLMError("Некорректный JSON или нарушение схемы ответа LLM.") from exc
+    def structured(self, prompt, data, schema, *, validator=None, stage="analysis"):
+        return generate(self, prompt, data, schema, validator=validator, stage=stage)
 

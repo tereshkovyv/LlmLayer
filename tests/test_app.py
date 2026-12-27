@@ -30,6 +30,7 @@ def docx_bytes(*paragraphs, table_text=None):
 BASE = "Статья 1. Плата не взимается."
 NEW = "Плата взимается."
 FINAL = {"status": "contradiction", "conclusion": "Требования несовместимы.",
+         "contradiction_count": 1, "needs_more_context": False, "missing_information": None,
          "contradictions": [{"base_law_article": "Статья 1", "base_law_fragment": "Плата не взимается.",
                              "new_law_fragment": "Плата взимается.", "explanation": "Противоположные требования."}]}
 class AnalysisTests(unittest.TestCase):
@@ -44,7 +45,8 @@ class AnalysisTests(unittest.TestCase):
     def test_workflow_two_calls_and_transfer(self):
         client = MagicMock()
         preliminary = AnalysisResult.model_validate(FINAL)
-        verified = AnalysisResult(status="no_contradiction", contradictions=[], conclusion="Уточнённый вывод")
+        verified = AnalysisResult(status="no_contradiction", contradictions=[], conclusion="Уточнённый вывод",
+                                  contradiction_count=0, needs_more_context=False, missing_information=None)
         client.structured.side_effect = [preliminary, verified]
         result, stages = workflow(client, NEW, BASE)
         self.assertEqual(client.structured.call_count, 2)
@@ -87,6 +89,8 @@ class AnalysisTests(unittest.TestCase):
 
     def test_invalid_json(self):
         client = LLMClient.__new__(LLMClient)
+        client.mode, client.max_retries, client.fault = "prompt_only", 0, None
+        client.metrics = Metrics()
         client.complete = MagicMock(return_value="not json")
         with self.assertRaises(LLMError):
             client.structured("prompt", {}, AnalysisResult)
@@ -144,6 +148,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/health").status_code, 200)
         self.assertEqual(len(self.client.get("/api/benchmark/cases").json["cases"]), 10)
 
+
     def test_bad_input(self):
         self.assertEqual(self.client.post("/api/chat", json={"messages": []}).status_code, 400)
         self.assertEqual(self.client.post("/api/one-shot", data={}).status_code, 400)
@@ -172,7 +177,8 @@ class RouteTests(unittest.TestCase):
     @patch("services.benchmark.LLMClient")
     def test_benchmark_records_verification_fallback(self, client):
         case = get_cases()[1]
-        preliminary = AnalysisResult(status="no_contradiction", contradictions=[], conclusion="Предварительный ответ")
+        preliminary = AnalysisResult(status="no_contradiction", contradictions=[], conclusion="Предварительный ответ",
+                                     contradiction_count=0, needs_more_context=False, missing_information=None)
         client.return_value.structured.side_effect = [preliminary, LLMError("Ошибка проверки")]
         run = run_case(case, "workflow", "test/model")
         self.assertTrue(run["success"])
@@ -191,9 +197,9 @@ class RouteTests(unittest.TestCase):
         report = make_report(rows, "test/model")
         self.assertEqual(report["summary"]["one_shot"]["accuracy"], 1)
         self.assertEqual(report["summary"]["workflow"]["calls"], 2)
-        self.assertEqual(report["summary"]["workflow"]["macro_f1"], 1)
-        self.assertEqual(report["summary"]["workflow"]["verification_rate"], 0.9)
-        self.assertEqual(report["summary"]["workflow"]["fallback_count"], 1)
+        self.assertEqual(set(report["summary"]["workflow"]), {
+            "success_rate", "accuracy", "seconds", "calls", "total_tokens", "cost"
+        })
         self.assertEqual(report["differences"], [])
         with tempfile.TemporaryDirectory() as tmp, patch("config.RESULTS_DIR", Path(tmp)):
             response = self.client.post("/api/benchmark/report", json={"model": "test/model", "rows": rows})
